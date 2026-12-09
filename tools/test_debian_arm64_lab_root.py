@@ -32,14 +32,14 @@ for target do
         */rootfs.tar) break ;;
     esac
 done
-case "\${TEST_MODE:-good}" in
+case "${TEST_MODE:-good}" in
     failure) exit 12 ;;
     corrupt) printf invalid > "$target"; exit 0 ;;
     empty) : > "$target"; exit 0 ;;
     race) mkdir -- "$PUBLIC_OUTPUT" ;;
 esac
 tar -cf "$target" --files-from=/dev/null
-""".replace("\\$", "$"))
+""")
 
     def stub(self, name, body):
         p = self.bin / name
