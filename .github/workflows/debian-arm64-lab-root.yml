@@ -1,0 +1,76 @@
+name: Debian ARM64 lab root qualification
+
+on:
+  push:
+    branches: [docs/debian-arm64-lab-profile]
+    paths:
+      - tools/build-debian-arm64-lab-root.sh
+      - tools/test_debian_arm64_lab_root.py
+      - .github/workflows/debian-arm64-lab-root.yml
+  pull_request:
+    paths:
+      - tools/build-debian-arm64-lab-root.sh
+      - tools/test_debian_arm64_lab_root.py
+      - .github/workflows/debian-arm64-lab-root.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portability:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sh -n tools/build-debian-arm64-lab-root.sh
+      - run: python3 -W error tools/test_debian_arm64_lab_root.py -v
+
+  native-arm64-root:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install distribution bootstrap tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mmdebstrap uidmap debian-archive-keyring
+          mmdebstrap --version
+          dpkg --print-architecture
+          uname -m
+      - name: Build root archive as the unprivileged runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/ANE lab root"
+          sh tools/build-debian-arm64-lab-root.sh "$RUNNER_TEMP/ANE lab root/rootfs.tar"
+      - name: Validate archive identity and packages without booting or extracting it
+        run: |
+          python3 - "$RUNNER_TEMP/ANE lab root/rootfs.tar" <<'PY'
+          import sys, tarfile
+          from pathlib import PurePosixPath
+          required = {"systemd-sysv", "build-essential", "git", "libdrm-dev", "python3", "python3-numpy", "pkg-config", "iproute2", "ccache"}
+          with tarfile.open(sys.argv[1]) as archive:
+              members = {str(PurePosixPath(m.name)): m for m in archive.getmembers()}
+              assert "etc/debian_version" in members
+              assert "var/lib/dpkg/status" in members
+              version = archive.extractfile(members["etc/debian_version"]).read().decode().strip()
+              assert version.startswith("13."), version
+              status = archive.extractfile(members["var/lib/dpkg/status"]).read().decode()
+              installed = {}
+              for record in status.split("\n\n"):
+                  fields = dict(line.split(": ", 1) for line in record.splitlines()
+                                if not line.startswith(" ") and ": " in line)
+                  if fields.get("Status") == "install ok installed":
+                      installed[fields["Package"]] = fields.get("Architecture")
+              assert required <= installed.keys(), required - installed.keys()
+              assert all(a in {"arm64", "all"} for a in installed.values())
+              assert not any(p.endswith("/authorized_keys") or "/dropbear/dropbear_" in p or "/ssh/ssh_host_" in p for p in members)
+              print("DEBIAN_ARCHIVE_VALIDATED", version, len(installed), "packages")
+          PY
+          sha256sum "$RUNNER_TEMP/ANE lab root/rootfs.tar"
