@@ -5,7 +5,7 @@ set -eu
 
 usage() {
     printf '%s\n' 'Usage: sh tools/build-debian-arm64-lab-root.sh OUTPUT.tar' \
-        'Requires native Debian ARM64, mmdebstrap and working unprivileged user namespaces.' \
+        'Requires a native ARM64 Debian-family host, mmdebstrap and working user namespaces.' \
         'Creates a new archive only; no device, kernel, bootloader or host configuration changes.'
 }
 
@@ -22,7 +22,7 @@ case "$1" in
     *) printf '%s\n' 'Output must end in .tar' >&2; exit 2 ;;
 esac
 if [ "$(dpkg --print-architecture)" != arm64 ] || [ "$(uname -m)" != aarch64 ]; then
-    printf '%s\n' 'Use a native Debian ARM64 build host.' >&2
+    printf '%s\n' 'Use a native ARM64 Debian-family build host.' >&2
     exit 2
 fi
 if [ "$(id -u)" -eq 0 ]; then
@@ -55,6 +55,6 @@ mmdebstrap --mode=unshare --architectures=arm64 --variant=minbase \
 test -s "$work/rootfs.tar"
 tar -tf "$work/rootfs.tar" > "$work/contents.txt"
 # Publish without overwriting even if a destination appeared during the build.
-ln -- "$work/rootfs.tar" "$output"
+ln -T -- "$work/rootfs.tar" "$output"
 sha256sum -- "$output"
 printf '%s\n' 'DEBIAN_ARM64_ROOT_ARCHIVE_CREATED (not a boot or ANE qualification)'
